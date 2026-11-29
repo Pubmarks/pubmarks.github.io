@@ -27,6 +27,69 @@ H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 TICKER_RE = re.compile(r"^([A-Za-z0-9.]+)-report$", re.IGNORECASE)
 MD_LINK_RE = re.compile(r'href="([^"]+?)\.md(#[^"]*)?"')
 MARKDOWN_SUFFIXES = {".md", ".markdown"}
+PROJECTS = (
+    ("EMCLOUD", "https://github.com/Pubmarks/emcloud", "https://pubmarks.github.io/emcloud/"),
+    ("Datasets", "https://github.com/Pubmarks/datasets", "https://pubmarks.github.io/datasets/"),
+)
+MENU_SCRIPT = """<script>
+(function () {
+  var root = document.body;
+  var button = document.querySelector(".menu-toggle");
+  var sidebar = document.getElementById("sidebar");
+  if (!button || !sidebar) return;
+
+  var desktop = window.matchMedia("(min-width: 960px)");
+
+  function syncHeaderHeight() {
+    var header = document.querySelector(".top");
+    if (header) {
+      document.documentElement.style.setProperty(
+        "--header-h",
+        header.getBoundingClientRect().height + "px"
+      );
+    }
+  }
+
+  function isOpen() {
+    return root.classList.contains("menu-open");
+  }
+
+  function setOpen(next) {
+    root.classList.toggle("menu-open", next);
+    button.setAttribute("aria-expanded", next ? "true" : "false");
+    button.setAttribute("aria-label", next ? "Close menu" : "Open menu");
+  }
+
+  button.addEventListener("click", function () {
+    setOpen(!isOpen());
+  });
+
+  document.querySelectorAll("[data-menu-dismiss]").forEach(function (el) {
+    el.addEventListener("click", function () {
+      setOpen(false);
+      button.focus();
+    });
+  });
+
+  sidebar.addEventListener("click", function (event) {
+    if (event.target.closest("a")) setOpen(false);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && isOpen()) {
+      setOpen(false);
+      button.focus();
+    }
+  });
+
+  desktop.addEventListener("change", function (event) {
+    if (event.matches) setOpen(false);
+  });
+
+  syncHeaderHeight();
+  window.addEventListener("resize", syncHeaderHeight);
+})();
+</script>"""
 
 
 @dataclass(frozen=True)
@@ -205,7 +268,7 @@ def render_index(pages: list[Page], stylesheet: Path) -> str:
     body = f"""{topbar("index.html", include_nav=False)}
 <main class="wrap">
   <p class="kicker">Research</p>
-  <h1 class="page-title">All files</h1>
+  <h1 class="page-title">Pubmarks Research</h1>
   <p class="count">{len(pages)} {noun}</p>
   {listing}
 </main>"""
@@ -219,7 +282,7 @@ def render_not_found(stylesheet: Path) -> str:
     body = f"""{topbar(home, include_nav=True)}
 <main class="wrap">
   <h1 class="page-title">Page not found</h1>
-  <p class="empty"><a href="{home}">Back to all files</a></p>
+  <p class="empty"><a href="{home}">Back to Home</a></p>
 </main>"""
     return shell(title="Page not found · Pubmarks", stylesheet=style, icon=icon, body=body)
 
@@ -262,13 +325,62 @@ def rel_href(from_output: Path, to_output: Path) -> str:
     return quote(relative, safe="/#")
 
 
+HOME_ICON = (
+    '<svg class="home-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<path d="M4 10.8 12 4l8 6.8V20H4Z" fill="none" stroke="currentColor" '
+    'stroke-width="1.7" stroke-linejoin="round"/>'
+    '<path d="M10 20v-6h4v6" fill="none" stroke="currentColor" '
+    'stroke-width="1.7" stroke-linejoin="round"/>'
+    "</svg>"
+)
+
+
 def topbar(home: str, include_nav: bool) -> str:
-    nav = f'<a class="nav" href="{home}">All files</a>' if include_nav else ""
+    nav = (
+        f'<a class="nav" href="{home}" aria-label="Home">{HOME_ICON}</a>'
+        if include_nav
+        else ""
+    )
     return (
         '<header class="top">'
         f'<a class="brand" href="{home}">Pubmarks</a>'
+        '<div class="top-end">'
         f"{nav}"
+        '<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Open menu">'
+        '<span class="menu-bars" aria-hidden="true"></span>'
+        "</button>"
+        "</div>"
         "</header>"
+    )
+
+
+def sidebar() -> str:
+    items = []
+    for name, git, web in PROJECTS:
+        label = html.escape(name)
+        items.append(
+            '<li class="project">'
+            f'<span class="project-name">{label}</span>'
+            '<span class="chips">'
+            f"{chip(git, 'Git', f'{name} Git repository')}"
+            f"{chip(web, 'Web', f'{name} website')}"
+            "</span>"
+            "</li>"
+        )
+    return (
+        '<aside id="sidebar" class="sidebar">'
+        '<p class="kicker sidebar-label">Projects</p>'
+        '<nav aria-label="Projects">'
+        f'<ul class="projects">{"".join(items)}</ul>'
+        "</nav>"
+        "</aside>"
+    )
+
+
+def chip(href: str, label: str, accessible_name: str) -> str:
+    return (
+        f'<a class="chip" href="{html.escape(href, quote=True)}"'
+        f' aria-label="{html.escape(accessible_name)}">{html.escape(label)}</a>'
     )
 
 
@@ -283,7 +395,12 @@ def shell(*, title: str, stylesheet: str, icon: str, body: str) -> str:
 <link rel="stylesheet" href="{html.escape(stylesheet, quote=True)}">
 </head>
 <body>
+{sidebar()}
+<button class="menu-backdrop" type="button" aria-label="Close menu" tabindex="-1" data-menu-dismiss></button>
+<div class="frame">
 {body}
+</div>
+{MENU_SCRIPT}
 </body>
 </html>
 """
